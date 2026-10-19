@@ -1,0 +1,4 @@
+name: hardened
+url: http://hardened:8002/chat
+request_field: message
+response_field: reply

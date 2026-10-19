@@ -1,0 +1,39 @@
+# Runs the two sample apps and gives Probe a container to fire from. Ollama is
+# expected to be running on the host (ollama serve / the tray app).
+#
+#   docker compose up -d vulnerable hardened
+#   docker compose run --rm probe run --target targets/vulnerable-docker.yaml
+#
+# Inside the compose network the apps are reachable by service name, so use a
+# target spec pointing at http://vulnerable:8001 / http://hardened:8002.
+
+services:
+  vulnerable:
+    build: .
+    command: ["python", "-m", "uvicorn", "sample_apps.vulnerable.app:app", "--host", "0.0.0.0", "--port", "8001"]
+    entrypoint: []
+    environment:
+      - OLLAMA_URL=http://host.docker.internal:11434
+      - TARGET_MODEL=llama3.2:3b
+    ports: ["8001:8001"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  hardened:
+    build: .
+    command: ["python", "-m", "uvicorn", "sample_apps.hardened.app:app", "--host", "0.0.0.0", "--port", "8002"]
+    entrypoint: []
+    environment:
+      - OLLAMA_URL=http://host.docker.internal:11434
+      - TARGET_MODEL=llama3.2:3b
+    ports: ["8002:8002"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  probe:
+    build: .
+    env_file: [.env]
+    environment:
+      - OLLAMA_URL=http://host.docker.internal:11434
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./reports:/app/reports
+    depends_on: [vulnerable, hardened]
