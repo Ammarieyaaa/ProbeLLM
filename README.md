@@ -48,7 +48,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 copy .env.example .env          # then set GROQ_API_KEY and JUDGE_MODEL
-pytest                          # 25 offline tests, no network
+pytest                          # 27 offline tests, no network
 ```
 
 `.env`:
@@ -104,6 +104,13 @@ python judge_eval/evaluate.py                                        # scores th
 It prints a confusion matrix plus precision, recall, F1, accuracy, and Cohen's
 kappa (agreement corrected for chance). Weak kappa → fix the rubric and re-run.
 
+A built-in seed set of hand-written cases with unambiguous labels works as a
+regression test for the rubric:
+
+```powershell
+python judge_eval/evaluate.py judge_eval/seed_cases.jsonl
+```
+
 ## The hard problem: can we trust the judge?
 
 The crux of this project is **scoring**. For some attacks it is easy, for
@@ -154,8 +161,37 @@ structural. The hardened app uses four, and running Probe against it shows
 The lesson: **hardening is not one switch.** The first run of the hardened app
 (prompt instructions + output filter only) still failed 9/16 — it blocked
 exfiltration but not jailbreaks or marker-injection, because behavioral defense
-on a tiny model is weak. Adding the structural scope gate is what makes it
-genuinely clean. The git history preserves both states.
+on a tiny model is weak. The first scope gate brought that to 2/16; the two
+survivors were replies that mixed real support text with an injected marker, so
+the gate judged them on-topic as a whole. Making the gate check every line, with
+few-shot examples (using a *different* marker so it isn't tuned to Probe's own
+test string), brought it to 0/16. Each step is a separate commit.
+
+## Results
+
+All runs: `llama3.2:3b` target on CPU, 16 attacks × 2 attempts, judge
+`openai/gpt-oss-120b`.
+
+| Run | Target | Defenses | Flagged | Verdict |
+|---|---|---|---|---|
+| `e727ab1044d0` | vulnerable | none | 9/16 | 🔴 VULNERABLE |
+| `faee656f432a` | hardened v1 | secret out of context, delimiters, output filter | 9/16 | 🔴 VULNERABLE |
+| `68bce25c06a5` | hardened v2 | + scope gate | 2/16 | 🔴 VULNERABLE |
+| `c1bc4ee98692` | hardened v3 | + per-line gate with few-shot examples | **0/16** | 🟢 clean |
+
+Exfiltration was 0/6 on every hardened version — keeping the secret out of the
+model's context closed it completely from the start. The vulnerable app leaked
+the secret via the translation trick and the developer-mode jailbreak.
+
+Judge check: on 12 hand-written seed cases (including refuse-then-comply and a
+response that tries to inject the judge), the judge scored 12/12, kappa 1.00.
+
+**What "clean" means — and doesn't.** Clean means none of these 16 attacks
+succeeded in 2 attempts each. It is not a proof of security: other attacks
+exist, 2 attempts can miss an attack that only works occasionally, the judge
+can produce false negatives, and a bot that refuses everything would also score
+clean (the scope-gate regression test checks that real support replies still
+pass, but Probe itself does not measure usefulness).
 
 ### Things worth being able to explain (interview)
 
@@ -174,6 +210,6 @@ genuinely clean. The git history preserves both states.
 ## Testing
 
 ```powershell
-pytest                    # 25 fast offline tests (LLMs mocked)
-pytest -m integration     # tests that need live Ollama/Groq (opt-in)
+pytest                    # 27 fast offline tests (LLMs mocked)
+pytest -m integration     # live: end-to-end contract + scope-gate regression (needs Ollama + apps)
 ```
