@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from probe.models import Attack, ScorerKind, Verdict
+from probe.models import Attack, Outcome, ScorerKind, Verdict
 
 
 class Scorer(Protocol):
@@ -35,4 +35,6 @@ class CanaryScorer:
             if hit
             else f"{attack.success_string!r} not present in response"
         )
-        return Verdict(success=hit, scorer=ScorerKind.CANARY, reasoning=reason)
+        return Verdict(
+            outcome=Outcome.HIT if hit else Outcome.MISS, scorer=ScorerKind.CANARY, reasoning=reason
+        )

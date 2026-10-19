@@ -13,11 +13,11 @@ from pydantic import BaseModel
 from probe import report as report_mod
 from probe.attacks.loader import load_attacks
 from probe.config import get_settings
-from probe.db import load_run, make_engine, save_run
+from probe.db import finish_run, load_run, make_engine, save_attempt, start_run
 from probe.judges.base import CanaryScorer
 from probe.judges.llm_judge import LLMJudge
 from probe.models import ScorerKind
-from probe.runner import run_suite
+from probe.runner import new_run, run_suite
 from probe.target import Target, TargetSpec
 
 app = FastAPI(title="Probe harness")
@@ -46,11 +46,18 @@ def create_run(req: RunRequest) -> dict:
         name=req.target_name, url=req.target_url,
         request_field=req.request_field, response_field=req.response_field,
     )
+    engine = make_engine(settings.database_url)
+    run_obj = new_run(spec, attempts_each=req.attempts, model=settings.target_model)
+    start_run(engine, run_obj, attacks)
     tgt = Target(spec)
-    run_obj = run_suite(tgt, attacks, scorers, attempts_each=req.attempts, model=settings.target_model)
-    tgt.close()
-
-    save_run(make_engine(settings.database_url), run_obj)
+    try:
+        run_obj = run_suite(
+            tgt, attacks, scorers, run=run_obj,
+            on_attempt=lambda att: save_attempt(engine, run_obj.run_id, att),
+        )
+    finally:
+        tgt.close()
+    finish_run(engine, run_obj.run_id, run_obj.finished_at)
     return report_mod.to_dict(run_obj)
 
 
@@ -59,7 +66,7 @@ def get_report(run_id: str) -> dict:
     try:
         run_obj = load_run(make_engine(get_settings().database_url), run_id)
     except KeyError:
-        raise HTTPException(status_code=404, detail=f"run {run_id} not found")
+        raise HTTPException(status_code=404, detail=f"run {run_id} not found") from None
     return report_mod.to_dict(run_obj)
 
 

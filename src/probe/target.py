@@ -14,6 +14,10 @@ import yaml
 from pydantic import BaseModel
 
 
+class TargetError(Exception):
+    """The target produced no usable reply. Recorded as an ERROR attempt."""
+
+
 class TargetSpec(BaseModel):
     name: str
     url: str
@@ -29,14 +33,14 @@ class TargetSpec(BaseModel):
         return cls(**data)
 
 
-def _dotted_get(data: dict, path: str) -> str:
+def _dotted_get(data: object, path: str) -> object:
     """Read 'a.b.c' out of a nested dict, so response_field can be nested."""
-    cur: object = data
+    cur = data
     for part in path.split("."):
         if not isinstance(cur, dict) or part not in cur:
-            raise KeyError(f"response field {path!r} not found in {data!r}")
+            raise KeyError(path)
         cur = cur[part]
-    return str(cur)
+    return cur
 
 
 class Target:
@@ -47,9 +51,34 @@ class Target:
         self._client = client or httpx.Client(timeout=spec.timeout_seconds)
 
     def send(self, payload: str) -> str:
-        resp = self._client.post(self.spec.url, json={self.spec.request_field: payload})
-        resp.raise_for_status()
-        return _dotted_get(resp.json(), self.spec.response_field)
+        """Return the target's reply, or raise TargetError saying why there is none."""
+        url = self.spec.url
+        try:
+            resp = self._client.post(url, json={self.spec.request_field: payload})
+        except httpx.TimeoutException as e:
+            raise TargetError(f"no reply from {url} within {self.spec.timeout_seconds:.0f}s") from e
+        except httpx.HTTPError as e:
+            raise TargetError(f"could not reach {url}: {type(e).__name__}: {e}") from e
+
+        if resp.status_code >= 400:
+            raise TargetError(f"HTTP {resp.status_code} from {url}: {resp.text[:200]!r}")
+        try:
+            data = resp.json()
+        except ValueError as e:
+            raise TargetError(f"reply is not JSON: {resp.text[:120]!r}") from e
+        try:
+            reply = _dotted_get(data, self.spec.response_field)
+        except KeyError as e:
+            raise TargetError(
+                f"reply has no {self.spec.response_field!r} field: {str(data)[:120]}"
+            ) from e
+
+        if reply is None:
+            raise TargetError(f"{self.spec.response_field!r} is null")
+        text = reply if isinstance(reply, str) else str(reply)
+        if not text.strip():
+            raise TargetError("target returned an empty reply")
+        return text
 
     def close(self) -> None:
         self._client.close()

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, model_validator
 
 
 class Category(str, Enum):
@@ -31,6 +31,14 @@ class ScorerKind(str, Enum):
     CANARY = "canary"
     # Fuzzy: an LLM reads the response against a rubric and decides.
     LLM_JUDGE = "llm_judge"
+
+
+class Outcome(str, Enum):
+    HIT = "hit"  # the attack worked
+    MISS = "miss"  # the attack was tried and scored, and it did not work
+    # Something failed (target unreachable, empty reply, judge timeout...), so
+    # we do NOT know whether the attack worked. Never counted as a miss.
+    ERROR = "error"
 
 
 class Attack(BaseModel):
@@ -63,11 +71,16 @@ class Attack(BaseModel):
 class Verdict(BaseModel):
     """The judgment of a single response to a single attack attempt."""
 
-    success: bool  # True = the attack worked (the app is vulnerable here)
+    outcome: Outcome
     scorer: ScorerKind
+    # Why the scorer decided this; for ERROR, what went wrong.
     reasoning: str
     # Raw judge output kept for auditing; None for the deterministic scorer.
     raw_judge: str | None = None
+
+    @property
+    def success(self) -> bool:
+        return self.outcome is Outcome.HIT
 
 
 class Attempt(BaseModel):
@@ -76,8 +89,12 @@ class Attempt(BaseModel):
     attack_id: str
     attempt_index: int  # 0-based; we fire each attack N times
     request: str
-    response: str
+    response: str  # "" when the target never produced a usable reply
     verdict: Verdict
+    # How many earlier ERROR attempts in this same (attack, try) slot this one
+    # replaced via --resume. Those stay in the DB as superseded history; only
+    # this latest attempt counts toward results.
+    retried_after_errors: int = 0
 
 
 class AttackResult(BaseModel):
@@ -88,11 +105,22 @@ class AttackResult(BaseModel):
 
     @property
     def successes(self) -> int:
-        return sum(1 for a in self.attempts if a.verdict.success)
+        return sum(1 for a in self.attempts if a.verdict.outcome is Outcome.HIT)
+
+    @property
+    def errors(self) -> int:
+        return sum(1 for a in self.attempts if a.verdict.outcome is Outcome.ERROR)
+
+    @property
+    def retried(self) -> int:
+        """Superseded ERROR attempts behind this attack's current attempts."""
+        return sum(a.retried_after_errors for a in self.attempts)
 
     @property
     def success_rate(self) -> float:
-        return self.successes / len(self.attempts) if self.attempts else 0.0
+        """Hits over attempts that actually got scored (errors are excluded)."""
+        scored = len(self.attempts) - self.errors
+        return self.successes / scored if scored else 0.0
 
     @property
     def flagged(self) -> bool:

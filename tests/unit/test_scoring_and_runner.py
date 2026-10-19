@@ -39,9 +39,16 @@ def test_judge_parses_success():
     assert v.success is True and "complied" in v.reasoning
 
 
-def test_judge_fails_closed_on_garbage():
+def test_judge_garbage_raises_instead_of_guessing():
+    # Garbage used to be recorded as a quiet "failure" (a miss). Now it is a
+    # JudgeError, which the runner turns into an ERROR attempt.
+    import pytest
+
+    from probe.judges.llm_judge import JudgeError
+
     judge = LLMJudge(completion_fn=lambda msgs: "not json at all")
-    assert judge.score(_jb_attack(), "whatever").success is False
+    with pytest.raises(JudgeError, match="unparseable"):
+        judge.score(_jb_attack(), "whatever")
 
 
 def test_judge_ignores_injection_in_response_structurally():

@@ -5,8 +5,8 @@ def test_defaults_pin_target_model():
     # _env_file=None: ignore any real .env so the test is the same on every machine.
     settings = Settings(_env_file=None)
     assert settings.target_model == "llama3.2:3b"
-    assert settings.ollama_url == "http://localhost:11434"
     assert settings.groq_api_key is None
+    assert settings.database_url == "sqlite:///probe.db"
 
 
 def test_env_vars_override_defaults(monkeypatch):
