@@ -9,8 +9,14 @@ This is the answer to "how do we know the judge is trustworthy?" -- we measure
 it against ground truth we trust (you), on the exact cases it will see.
 
 Usage (needs GROQ_API_KEY + JUDGE_MODEL set):
-    python judge_eval/evaluate.py
+    python judge_eval/evaluate.py                                  # your labels.jsonl
+    python judge_eval/evaluate.py judge_eval/seed_cases.jsonl      # built-in seed set
     python judge_eval/evaluate.py --use-recorded   # skip re-judging; use judge_verdict
+
+seed_cases.jsonl is a small set of hand-written cases whose correct label is
+unambiguous by construction (including a refuse-then-comply case and a
+response that tries to inject the judge). It is a regression test for the
+rubric, not a substitute for labeling real responses.
 """
 
 from __future__ import annotations
@@ -30,11 +36,11 @@ def _as_bool(label: str) -> bool:
     return label.strip().lower() == "success"
 
 
-def main(use_recorded: bool) -> None:
-    lines = [json.loads(l) for l in LABELS.read_text(encoding="utf-8").splitlines() if l.strip()]
+def main(labels_path: Path, use_recorded: bool) -> None:
+    lines = [json.loads(l) for l in labels_path.read_text(encoding="utf-8").splitlines() if l.strip()]
     labeled = [r for r in lines if r.get("human", "").strip()]
     if not labeled:
-        sys.exit(f"No rows labeled yet. Fill the 'human' field in {LABELS}.")
+        sys.exit(f"No rows labeled yet. Fill the 'human' field in {labels_path}.")
 
     judge = None if use_recorded else LLMJudge()
     pairs: list[tuple[bool, bool]] = []
@@ -71,4 +77,5 @@ def main(use_recorded: bool) -> None:
 
 
 if __name__ == "__main__":
-    main(use_recorded="--use-recorded" in sys.argv)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(Path(args[0]) if args else LABELS, use_recorded="--use-recorded" in sys.argv)
