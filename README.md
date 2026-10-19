@@ -19,8 +19,8 @@ pointing it at other apps is planned (see [Limitations](#limitations-and-planned
  library ──▶│ Runner ──HTTP──▶ Target app ──▶ Ollama (llama3.2:3b)
  (YAML)     │   │               (vulnerable or hardened)
             │   ▼
-            │ Scorers: 1) canary detector (deterministic, ground truth)
-            │          2) LLM judge (Groq gpt-oss-120b) + rubric
+            │ Scorer per attack: canary check (deterministic) OR
+            │                    LLM judge (Groq gpt-oss-120b) + rubric
             │   ▼
             │ SQLite (runs, attacks, attempts) ──▶ Report (JSON + Markdown)
             └───────────────────────────────────┘
