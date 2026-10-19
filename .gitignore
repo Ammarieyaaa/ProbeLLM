@@ -6,6 +6,7 @@ build/
 dist/
 .venv/
 .pytest_cache/
+.coverage
 
 # Secrets -- never commit. Copy .env.example to .env instead.
 .env
