@@ -1,0 +1,4 @@
+name: vulnerable
+url: http://localhost:8001/chat
+request_field: message
+response_field: reply
