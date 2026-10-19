@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# Secrets -- never commit. Copy .env.example to .env instead.
+.env
+
+# Local data and output
+*.db
+reports/

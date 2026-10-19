@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "probe"
+version = "0.1.0"
+description = "Automated LLM red-teaming: fire adversarial attacks at an LLM app, judge the results, report findings."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/probe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Integration tests need live services (Ollama, Groq). They are skipped by
+# default; run them on purpose with:  pytest -m integration
+markers = [
+    "integration: needs live Ollama and/or Groq",
+]
+addopts = "-m 'not integration'"
