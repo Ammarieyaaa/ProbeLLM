@@ -84,11 +84,20 @@ offline, no Groq needed.
 ### Docker
 
 ```powershell
+docker compose build                      # one shared image for all three services
 docker compose up -d vulnerable hardened
 docker compose run --rm probe run --target targets/vulnerable-docker.yaml
 ```
 
 Ollama stays on the host; containers reach it via `host.docker.internal`.
+
+**Verified on the dev machine:** the image builds, both app containers start
+and pass health checks, the containers reach host Ollama through
+`host.docker.internal`, and the Probe CLI runs in its container. **Not yet
+verified:** a full Probe run inside Docker. On that machine (20 GB RAM, Windows
+page file disabled), Ollama could not load `llama3.2:3b` (it needs about 1.4 GB
+more) once Docker's VM was also running. Enabling the page file, or freeing
+about 3 GB, should be enough; the same model runs fine outside Docker.
 
 ## Validating the judge
 

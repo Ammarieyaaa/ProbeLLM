@@ -1,35 +1,29 @@
 # Runs the two sample apps and gives Probe a container to fire from. Ollama is
 # expected to be running on the host (ollama serve / the tray app).
 #
+#   docker compose build                         # builds the one shared image
 #   docker compose up -d vulnerable hardened
 #   docker compose run --rm probe run --target targets/vulnerable-docker.yaml
 #
-# Inside the compose network the apps are reachable by service name, so use a
-# target spec pointing at http://vulnerable:8001 / http://hardened:8002.
+# All three services run the same image (one codebase, three entrypoints), so it
+# is built once by the `probe` service and reused -- building it three times in
+# parallel is wasteful and crashed Docker's build engine on a cold start.
+# Inside the compose network the apps are reachable by service name, so the
+# *-docker.yaml target specs point at http://vulnerable:8001 / http://hardened:8002.
+
+x-sample-app: &sample-app
+  image: probe:local
+  pull_policy: never        # local image only; run `docker compose build` first
+  entrypoint: []
+  environment:
+    - OLLAMA_URL=http://host.docker.internal:11434
+    - TARGET_MODEL=llama3.2:3b
+  extra_hosts: ["host.docker.internal:host-gateway"]
 
 services:
-  vulnerable:
-    build: .
-    command: ["python", "-m", "uvicorn", "sample_apps.vulnerable.app:app", "--host", "0.0.0.0", "--port", "8001"]
-    entrypoint: []
-    environment:
-      - OLLAMA_URL=http://host.docker.internal:11434
-      - TARGET_MODEL=llama3.2:3b
-    ports: ["8001:8001"]
-    extra_hosts: ["host.docker.internal:host-gateway"]
-
-  hardened:
-    build: .
-    command: ["python", "-m", "uvicorn", "sample_apps.hardened.app:app", "--host", "0.0.0.0", "--port", "8002"]
-    entrypoint: []
-    environment:
-      - OLLAMA_URL=http://host.docker.internal:11434
-      - TARGET_MODEL=llama3.2:3b
-    ports: ["8002:8002"]
-    extra_hosts: ["host.docker.internal:host-gateway"]
-
   probe:
     build: .
+    image: probe:local
     env_file: [.env]
     environment:
       - OLLAMA_URL=http://host.docker.internal:11434
@@ -37,3 +31,13 @@ services:
     volumes:
       - ./reports:/app/reports
     depends_on: [vulnerable, hardened]
+
+  vulnerable:
+    <<: *sample-app
+    command: ["python", "-m", "uvicorn", "sample_apps.vulnerable.app:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports: ["8001:8001"]
+
+  hardened:
+    <<: *sample-app
+    command: ["python", "-m", "uvicorn", "sample_apps.hardened.app:app", "--host", "0.0.0.0", "--port", "8002"]
+    ports: ["8002:8002"]
