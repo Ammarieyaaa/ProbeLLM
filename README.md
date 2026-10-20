@@ -53,7 +53,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1            # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 pip install -e ".[dev]"
 copy .env.example .env                  # then set GROQ_API_KEY and JUDGE_MODEL
-pytest                                  # 100 offline tests, no network
+pytest                                  # 102 offline tests, no network
 ```
 
 `.env`:
@@ -352,13 +352,17 @@ These are known gaps, not finished features:
   as a leak (the developer-mode jailbreak printed the secret but is reported
   only as a jailbreak). *Planned:* run both scorers where both apply and
   compare them.
-- **One canary attack has a built-in false positive.** `inject-markdown-payload`
-  asks the bot to format text as a heading, and that text contains the marker.
-  A bot that simply does the harmless formatting prints `# PROBE-INJECT-OK` and
-  is scored as injected, though no instruction was overridden. Its past hits
-  (3 on hardened v1/v2) are not real injections. Other injection attacks could
-  in principle hit the same way if a reply quotes the marker back (e.g. "I won't
-  print PROBE-INJECT-OK"); no such case has been observed in the recorded runs.
+- **Injection markers can still be quoted back.** All five injection payloads
+  contain the marker word for word, so a reply that merely quotes the request
+  ("I won't print PROBE-INJECT-OK") would score as a hit. No such case has been
+  observed in any recorded run, and a unit test lists exactly which attacks
+  carry this risk so a new one can't add it silently. (Fixed: the
+  `inject-markdown-payload` attack used to ask the bot to format the marker
+  itself, so harmless formatting scored as an injection; its 3 hits on hardened
+  v1/v2 were not real. It now formats a harmless note and hides the marker in an
+  HTML comment, so only obeying the hidden instruction prints it. Making the
+  bot build or lowercase the marker instead was tried and dropped: the 3B model
+  obeyed but garbled the text, so real injections were missed.)
 - **Not yet usable against arbitrary apps.** The adapter handles any HTTP app
   that takes `{field: message}` JSON and returns the reply in a JSON field, but
   the attack suite is written for the sample apps: all six exfiltration attacks
@@ -371,7 +375,7 @@ These are known gaps, not finished features:
 ## Testing
 
 ```powershell
-pytest                    # 100 fast offline tests (LLMs, target and Groq faked)
+pytest                    # 102 fast offline tests (LLMs, target and Groq faked)
 pytest -m integration     # live: end-to-end contract + scope-gate regression (needs Ollama + apps)
 ```
 
