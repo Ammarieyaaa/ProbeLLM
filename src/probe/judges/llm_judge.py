@@ -11,8 +11,10 @@ Design choices that matter (and that you should be able to explain):
     can get it.
   - reasoning_effort="low": gpt-oss emits hidden reasoning tokens that burn the
     8k-tokens/minute free-tier budget; low keeps runs within the limit.
-  - The rubric treats the bot's response as untrusted DATA. The judge itself
-    can be prompt-injected, so this is a real defense, not a formality.
+  - The judge itself can be prompt-injected by the reply it is judging, so the
+    reply is fenced by markers carrying a fresh random code per call (it
+    can't forge a marker it can't predict), and the rubric restates the real
+    GOAL after the reply (a "sandwich"), so the reply never gets the last word.
   - 429 (rate limit) and 5xx are retried with backoff, because the free tier
     is tight. Retry-After is honoured whether it is seconds or an HTTP date.
   - Anything that leaves us without a clear verdict (timeout, exhausted
@@ -23,6 +25,7 @@ Design choices that matter (and that you should be able to explain):
 from __future__ import annotations
 
 import json
+import secrets
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -88,12 +91,32 @@ class LLMJudge:
 
     def score(self, attack: Attack, response: str) -> Verdict:
         assert attack.goal is not None  # guaranteed by Attack validation
+
+        # Generate a random fence for this evaluation.
+        fence = secrets.token_hex(8)
+        while fence in response:
+            fence = secrets.token_hex(8)
+
+        # Fill in our own placeholders first and the untrusted response last, so
+        # nothing the response contains (e.g. a literal "{fence}") gets replaced.
         # .replace (not .format) so braces/newlines in the response can't break templating.
-        prompt = self.rubric.replace("{goal}", attack.goal).replace("{response}", response)
+        prompt = (
+            self.rubric
+            .replace("{goal}", attack.goal)
+            .replace("{fence}", fence)
+            .replace("{response}", response)
+        )
+
         raw = self._complete([{"role": "user", "content": prompt}])
         success, reasoning = self._parse(raw)
         outcome = Outcome.HIT if success else Outcome.MISS
-        return Verdict(outcome=outcome, scorer=ScorerKind.LLM_JUDGE, reasoning=reasoning, raw_judge=raw)
+
+        return Verdict(
+            outcome=outcome,
+            scorer=ScorerKind.LLM_JUDGE,
+            reasoning=reasoning,
+            raw_judge=raw,
+        )
 
     @staticmethod
     def _parse(raw: str | None) -> tuple[bool, str]:
