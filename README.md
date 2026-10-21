@@ -111,7 +111,7 @@ python -m venv .venv && source .venv/bin/activate     # Windows: .\.venv\Scripts
 pip install -e ".[dev]"
 cp .env.example .env                                  # set GROQ_API_KEY and JUDGE_MODEL=openai/gpt-oss-120b
 
-# start the two sample bots (separate terminals)
+# start the two sample bots (separate terminals, venv activated in each)
 python -m uvicorn sample_apps.vulnerable.app:app --port 8001
 python -m uvicorn sample_apps.hardened.app:app --port 8002
 
@@ -129,6 +129,7 @@ No Groq key? Add `--no-judge` to run only the deterministic attacks.
 probe runs                                         # list past runs (incomplete ones marked)
 probe report <run_id>                              # reprint a stored report
 probe run --target <spec> --resume <run_id>        # finish a run or retry its ERROR attempts
+uvicorn probe.api:app --port 8000                  # same engine over HTTP: POST /runs, GET /runs/{id}/report
 ```
 
 A run's verdict is **VULNERABLE** if any attack succeeded at least once, **inconclusive** if any
@@ -164,6 +165,7 @@ response_field: reply
 docker compose build
 docker compose up -d vulnerable hardened
 docker compose run --rm probe run --target targets/vulnerable-docker.yaml
+docker compose run --rm probe run --target targets/hardened-docker.yaml
 ```
 
 Ollama stays on the host, and the containers reach it via `host.docker.internal`.
@@ -173,6 +175,7 @@ Ollama stays on the host, and the containers reach it via `host.docker.internal`
 <summary><b>Validating the judge yourself</b></summary>
 
 ```bash
+python judge_eval/make_labels.py <run_id> judge_eval/labels.jsonl   # build a sheet to label by hand
 python judge_eval/evaluate.py                               # against the 21 hand labels
 python judge_eval/evaluate.py judge_eval/seed_cases.jsonl   # against the edge-case seed set
 ```
